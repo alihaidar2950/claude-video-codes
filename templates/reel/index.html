@@ -1,0 +1,146 @@
+<!doctype html>
+<!-- claude-video-codes reel template (HyperFrames). Put your clip at assets/clip.mp4 and its cut-out (python -m vfx.cutout)
+     at assets/cutout.webm, set D to the clip length, then fill HERO / KICK / PUNCH / BEATS below.
+     Layers, back to front: #bg (the clip, or a void) -> #behind (words/cards that go BEHIND you) -> the cut-out -> #front.
+     Every element is a pure function of time inside render(t), driven by one GSAP tween, so seeking is exact. -->
+<html lang="en" data-resolution="portrait">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      @font-face { font-family: "Geist"; src: url("assets/fonts/Geist.ttf"); font-weight: 100 900; }
+      @font-face { font-family: "Alexandria"; src: url("assets/fonts/Alexandria.ttf"); font-weight: 100 900; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; overflow: hidden; background: #040811; color: #fff; font-family: "Geist", "Alexandria", sans-serif; }
+      #stage { position: absolute; inset: 0; overflow: hidden; }
+      #talk { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; }
+      #wrap { position: absolute; inset: 0; transform-origin: 540px 640px; }
+      #wrap video, #behind, #front { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; }
+      #wrap video { object-fit: cover; }
+      #void { position: absolute; inset: 0; display: none; background: radial-gradient(60% 30% at 50% 0%, rgba(205,222,255,.3), rgba(0,0,0,0) 72%), radial-gradient(95% 70% at 50% 55%, #0A1330 0%, #040811 58%, #010205 100%); }
+      .void #void { display: block; } .void #vClip { opacity: 0; }
+      /* hero word (glow) */
+      .ghw { position: absolute; left: 0; right: 0; text-align: center; white-space: nowrap; opacity: 0; line-height: 1; }
+      .ghw b { display: inline-block; font-weight: 900; letter-spacing: -.035em; line-height: 1.12; padding: 0 .04em .06em;
+               background: linear-gradient(180deg, #F2F8FF 0%, #9FD0FF 34%, #3E92FF 62%, #1856FD 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+               filter: drop-shadow(0 4px 10px rgba(0,8,30,.8)) drop-shadow(0 0 16px rgba(60,150,255,.95)) drop-shadow(0 0 46px rgba(24,86,253,.8)); }
+      .ghw.ar b { font-family: "Alexandria", sans-serif; letter-spacing: 0; line-height: 1.35; }
+      .ghw.red b { background: linear-gradient(180deg, #FFF1F1 0%, #FF9DA2 34%, #FF4D57 66%, #C9141F 100%); -webkit-background-clip: text; background-clip: text;
+                   filter: drop-shadow(0 4px 10px rgba(30,0,4,.8)) drop-shadow(0 0 16px rgba(255,77,87,.95)) drop-shadow(0 0 44px rgba(255,40,60,.7)); }
+      .gcor { position: absolute; width: 46px; height: 46px; border: 0 solid #fff; opacity: 0; filter: drop-shadow(0 0 8px rgba(120,180,255,.9)); }
+      .gcor.tl { border-top-width: 7px; border-left-width: 7px; } .gcor.br { border-bottom-width: 7px; border-right-width: 7px; }
+      .gpx { position: absolute; opacity: 0; background: linear-gradient(160deg, #8FE0FF, #2A8CFF); box-shadow: 0 0 22px rgba(60,170,255,.95); }
+      /* kicker captions */
+      #kick { position: absolute; left: 0; right: 0; top: 150px; height: 80px; pointer-events: none; }
+      .kl { position: absolute; left: 0; right: 0; top: 0; text-align: center; }
+      .kl.rtl { direction: rtl; }
+      .kw { display: inline-block; position: relative; isolation: isolate; margin: 0 .13em; padding: .02em .22em .12em; font: 600 50px/1.2 "Alexandria", "Geist", sans-serif; color: #fff; text-shadow: 0 3px 16px rgba(0,0,0,.75); opacity: 0; }
+      .kw i { position: absolute; inset: 0; z-index: -1; border-radius: 4px; background: linear-gradient(90deg, rgba(20,140,255,.92), rgba(80,210,255,.85)); box-shadow: 0 0 28px rgba(40,160,255,.7); transform: scaleX(0); transform-origin: 100% 50%; }
+      /* split layout */
+      .split #talk { top: 1065px; height: 855px; }
+      .split #wrap { transform-origin: 540px 385px; }
+      .split #wrap video, .split #behind, .split #front { top: -275px; }
+      .card { position: absolute; top: 110px; width: 500px; height: 890px; border-radius: 34px; border: 3px solid #e9eef6; overflow: hidden; background: #0c1628; display: none; }
+      .split .card { display: block; }
+      #pv { left: 28px; } #pv video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+      #chat { right: 28px; padding: 90px 26px 0; }
+      .msg { font: 700 30px/1.3 "Geist", monospace; color: #ec8a6c; text-align: right; margin-bottom: 16px; opacity: 0; }
+      .st { font: 500 24px "Geist"; color: #cfd8e6; margin: -6px 0 22px; opacity: 0; }
+      #input { position: absolute; left: 20px; right: 20px; bottom: 22px; height: 70px; border-radius: 18px; background: #16243d; border: 2px solid #263652; padding: 16px 22px; font: 700 30px "Geist", monospace; color: #fff; }
+      #pill { position: absolute; left: 0; right: 0; top: 1765px; margin: 0 auto; width: max-content; padding: 6px 40px 10px; border-radius: 16px; background: #e2462c; font: 700 74px/1.1 "Geist", monospace; color: #fff; opacity: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="stage" data-composition-id="main" data-width="1080" data-height="1920" data-start="0" data-duration="5" data-fps="30">
+      <div id="pv" class="card"><video id="vPrev" class="clip" src="assets/clip.mp4" muted playsinline data-start="0" data-duration="5" data-media-start="0" data-track-index="3"></video></div>
+      <div id="chat" class="card"><div id="msgs"></div><div id="input"></div></div>
+      <div id="talk">
+        <div id="void"></div>
+        <div id="wrap">
+          <video id="vClip" class="clip" src="assets/clip.mp4" data-has-audio="true" playsinline data-start="0" data-duration="5" data-media-start="0" data-track-index="0"></video>
+          <div id="behind"></div>
+          <video id="vCut" class="clip" src="assets/cutout.webm" muted playsinline data-start="0" data-duration="5" data-media-start="0" data-track-index="1"></video>
+          <div id="front"></div>
+        </div>
+      </div>
+      <div id="kick"></div>
+      <div id="pill"></div>
+    </div>
+    <script>
+      /* ======== EDIT HERE ======== */
+      const D = 5;                       // clip length in seconds (also set data-duration on #stage and the three videos)
+      const VOID = false;                // true: replace the room with a dark spotlit void (your cut-out stays)
+      const SPLIT = false;               // true: preview card + chat card on top, you in the bottom 45%
+      const HERO = [ /* { word: "X-RAY", at: 1.0, out: 2.5, cls: "" | "red" | "ar", top: 160 } */ ];
+      const KICK = [ /* { words: [["this", 0.4], ["is", 0.6], ["it", 0.8, true]], rtl: false, out: 1.6 } */ ];
+      const PUNCH = [ /* [time, scale]  e.g. [1.2, 1.1], [2.4, 1] */ ];
+      const BEATS = [ /* SPLIT only: { cmd: "/xray", type: 1.0, send: 1.4, done: 2.2, pill: [1.5, 2.4] } */ ];
+      /* =========================== */
+
+      const $ = (id) => document.getElementById(id);
+      const S = (e, k, v) => { if (e.style[k] !== v) e.style[k] = v; };
+      const cl = (v) => Math.max(0, Math.min(1, v));
+      const seg = (t, a, b) => cl((t - a) / (b - a));
+      const oC = (p) => 1 - Math.pow(1 - p, 3);
+      const oB = (p) => { const c = 1.7; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); };
+      let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      const mk = (tag, cls, parent, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; parent.appendChild(e); return e; };
+      if (VOID) document.body.classList.add("void");
+      if (SPLIT) document.body.classList.add("split");
+
+      const heroes = HERO.map((h) => {
+        const e = mk("div", "ghw " + (h.cls || ""), $("behind"), "<b>" + h.word + "</b>");
+        const size = h.size || Math.min(230, Math.floor(1000 / (h.word.length * 0.62))), top = h.top ?? 160;
+        e.style.top = top + "px"; e.style.fontSize = size + "px";
+        const wpx = Math.min(1040, h.word.length * size * 0.62), box = [540 - wpx / 2 - 30, top - 6, 540 + wpx / 2 + 30, top + size * 1.12];
+        const c1 = mk("i", "gcor tl", $("behind")), c2 = mk("i", "gcor br", $("behind"));
+        const px = [0, 1, 2, 3, 4, 5].map((j) => { const p = mk("i", "gpx", $("behind")); const z = 10 + rnd() * 18; p.style.width = p.style.height = z + "px";
+          p.style.left = box[j % 2 ? 2 : 0] + (rnd() - 0.5) * 120 + "px"; p.style.top = box[1] + rnd() * (box[3] - box[1]) + "px"; return p; });
+        return { ...h, e, c1, c2, px, box };
+      });
+      const kicks = KICK.map((k) => { const line = mk("div", "kl" + (k.rtl ? " rtl" : ""), $("kick"));
+        return { ...k, ws: k.words.map(([w, t, key]) => ({ e: mk("span", "kw", line, "<i></i>" + w), t, key })) }; });
+      const msgs = BEATS.map((b) => ({ ...b, m: mk("div", "msg", $("msgs"), b.cmd), s: mk("div", "st", $("msgs"), "") }));
+
+      function render(t) {
+        let sc = 1; for (const [c, s] of PUNCH) if (t >= c) sc = s;
+        S($("wrap"), "transform", "scale(" + sc + ")");
+        heroes.forEach((h) => {
+          const on = t >= h.at && t < h.out, p = seg(t, h.at, h.at + 0.3), q = seg(t, h.out - 0.14, h.out);
+          const fl = p < 1 && Math.floor(t * 30) % 3 === 0 ? 0.35 : 1;
+          S(h.e, "opacity", on ? String(cl(p * 3) * fl * (1 - q)) : "0");
+          S(h.e, "transform", "translateX(" + (p < 0.4 ? (Math.sin(t * 90) * 10).toFixed(1) : 0) + "px) scale(" + (0.86 + 0.14 * oB(p) + 0.03 * seg(t, h.at, h.out)).toFixed(4) + ")");
+          const cp = oC(seg(t, h.at + 0.08, h.at + 0.4)), [x0, y0, x1, y1] = h.box;
+          [[h.c1, x0 - 30 * (1 - cp), y0 - 30 * (1 - cp)], [h.c2, x1 - 46 + 30 * (1 - cp), y1 - 46 + 30 * (1 - cp)]].forEach(([c, x, y]) => {
+            S(c, "opacity", on ? String(cl(cp * 2) * (1 - q)) : "0"); S(c, "transform", "translate(" + x.toFixed(1) + "px," + y.toFixed(1) + "px)"); });
+          h.px.forEach((e, j) => { const pj = seg(t, h.at + j * 0.04, h.at + 0.45 + j * 0.04);
+            S(e, "opacity", on && pj > 0 && pj < 1 ? String((Math.floor(t * 24 + j) % 2 ? 0.9 : 0.3) * (1 - pj)) : "0"); });
+        });
+        kicks.forEach((k) => {
+          const on = t >= k.ws[0].t && t < (k.out ?? k.ws[k.ws.length - 1].t + 0.8);
+          k.ws.forEach(({ e, t: t0, key }) => { const p = seg(t, t0, t0 + 0.16);
+            S(e, "opacity", on && t >= t0 ? String(cl(p * 2.5)) : "0"); S(e, "transform", "translateY(" + (14 * (1 - oC(p))).toFixed(1) + "px)");
+            S(e.firstChild, "transform", "scaleX(" + (key ? oC(seg(t, t0 + 0.05, t0 + 0.28)).toFixed(3) : 0) + ")"); });
+        });
+        if (SPLIT) {
+          let typing = "";
+          msgs.forEach((b) => {
+            if (t >= b.type && t < b.send) typing = b.cmd.slice(0, Math.ceil(b.cmd.length * seg(t, b.type, b.send - 0.05)));
+            S(b.m, "opacity", t >= b.send ? "1" : "0"); S(b.s, "opacity", t >= b.send ? "1" : "0");
+            b.s.textContent = t >= b.done ? "✔ Done" : "Editing…";
+          });
+          $("input").textContent = typing || "Reply to Claude…";
+          const pb = BEATS.find((b) => t >= b.pill[0] && t < b.pill[1]);
+          S($("pill"), "opacity", pb ? "1" : "0"); if (pb) { $("pill").textContent = pb.cmd; S($("pill"), "transform", "scale(" + (0.6 + 0.4 * oB(seg(t, pb.pill[0], pb.pill[0] + 0.25))).toFixed(3) + ")"); }
+        }
+      }
+      const clock = { _t: 0, get t() { return this._t; }, set t(v) { this._t = v; render(v); } };
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo(clock, { t: 0 }, { t: D, duration: D, ease: "none" }, 0);
+      window.__timelines = window.__timelines || {};
+      window.__timelines["main"] = tl;
+      render(0);
+    </script>
+  </body>
+</html>

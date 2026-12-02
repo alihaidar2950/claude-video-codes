@@ -1,0 +1,9 @@
+__pycache__/
+models/*
+!models/.gitkeep
+out/
+*.mp4
+*.webm
+*.wav
+node_modules/
+.hyperframes/
